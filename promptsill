@@ -1767,6 +1767,9 @@ def version_tuple(v):
 
 def update_part(d):
     """Claude Code updated itself or was upgraded while this session runs: the new version needs a restart."""
+    # Antigravity CLI sends the same JSON with product: antigravity, and version there is its own, not Claude Code
+    if d.get("product"):
+        return None
     running = d.get("version")
     installed = peek("claude", 3600)
     if not isinstance(running, str) or not isinstance(installed, str):

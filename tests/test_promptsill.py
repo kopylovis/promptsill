@@ -502,6 +502,8 @@ class Update(unittest.TestCase):
         self.assertIsNone(ps.update_part({"version": "2.1.300"}))
         self.assertIsNone(ps.update_part({"version": "2.2.0"}))
         self.assertIsNone(ps.update_part({}))
+        # agy: version is the Antigravity CLI version, not compared with Claude Code
+        self.assertIsNone(ps.update_part({"version": "1.5.20", "product": "antigravity"}))
 
     def test_version_order(self):
         self.assertLess(ps.version_tuple("2.1.99"), ps.version_tuple("2.1.100"))
