@@ -40,6 +40,35 @@ def reset_opts(**kw):
     ps.OPTS.update({"lang": "en", "ascii": False, "color": True, "links": True, "session_name": True}, **kw)
 
 
+class ClaudeWeeklyLimits(unittest.TestCase):
+    def test_scoped_windows_expire_independently_and_belong_to_current_account(self):
+        now = 1767225600
+        def row(kind, pct, day, name=None):
+            return {"kind": kind, "percent": pct, "resets_at": f"2026-01-{day:02d}T00:00:00Z",
+                    "scope": {"model": {"display_name": name}}}
+
+        rows = [row("weekly_all", 95, 4), row("weekly_scoped", 0, 2, "Fable"),
+                row("weekly_scoped", 80, 3, "Sonnet"), row("weekly_scoped", None, 2, "Fable")]
+        cache = {"accountUuid": "a", "fetchedAtMs": now * 1000, "utilization": {"limits": rows}}
+        config = {"cachedUsageUtilization": cache, "oauthAccount": {"accountUuid": "a"}}
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}):
+            path = Path(home) / ".claude.json"
+            path.write_text(json.dumps(config))
+            limits = ps.claude_weekly_limits(now)
+            self.assertEqual(limits["seven_day_fable"], {"used_percentage": 0, "resets_at": now + 86400})
+            self.assertEqual(limits["seven_day"]["used_percentage"], 95)
+            self.assertNotIn("seven_day_fable", ps.claude_weekly_limits(now + 86400))
+            reset_opts()
+            data = {"rate_limits": {"seven_day": {"used_percentage": 42}}}
+            line = plain(ps.fit(ps.claude_line(data, now), 0))
+            self.assertIn("week 42%", line)
+            self.assertIn("Fable week 0%", line)
+            self.assertNotIn("Fable", plain(ps.fit(ps.claude_line(dict(data, product="antigravity"), now), 0)))
+            config["oauthAccount"]["accountUuid"] = "b"
+            path.write_text(json.dumps(config))
+            self.assertEqual(ps.claude_weekly_limits(now), {})
+
+
 class Codex(unittest.TestCase):
     def test_installer_preserves_custom_fields_and_writes_defaults(self):
         for tui in ({"status_line": []}, {"status_line": ["model"]}, {"status_line": ps.CODEX_FOOTER},

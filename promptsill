@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -28,12 +29,12 @@ DIM, YELLOW, RED, GREEN, CYAN = "2", "33", "31", "32", "36"
 COLORS = {"green": GREEN, "yellow": YELLOW, "red": RED, "cyan": CYAN, "dim": DIM}
 MISS_SHOWN = 300
 DISK_LOW = 15 * GB
-WINDOWS = {"five_hour": 5 * 3600, "seven_day": 7 * 86400, "daily": 86400, "weekly": 7 * 86400, "monthly": 30 * 86400}
+WINDOWS = {"five_hour": 5 * 3600, "seven_day": 7 * 86400, "seven_day_fable": 7 * 86400, "daily": 86400, "weekly": 7 * 86400, "monthly": 30 * 86400}
 OPTS = {"lang": "en", "ascii": False, "color": True, "links": True, "session_name": True}
 
 TEXT = {
     "en": {
-        "context": "context", "five_hour": "5h", "spend_limit": "spend", "seven_day": "week", "resets": "resets {when}",
+        "context": "context", "five_hour": "5h", "spend_limit": "spend", "seven_day": "week", "seven_day_fable": "Fable week", "resets": "resets {when}",
         "runs_out": "runs out {when}", "in_min": "in {n} min", "at": "at {hm}",
         "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
         "cache_left": "cache {left}", "cache_gone": "cache expired", "cache_cost": "{n} tokens",
@@ -63,7 +64,7 @@ TEXT = {
         "todo": "todo {done}/{total}",
     },
     "ru": {
-        "context": "контекст", "five_hour": "лимит 5 ч", "spend_limit": "расход", "seven_day": "неделя",
+        "context": "контекст", "five_hour": "лимит 5 ч", "spend_limit": "расход", "seven_day": "неделя", "seven_day_fable": "неделя Fable",
         "resets": "сброс {when}",
         "runs_out": "кончится {when}", "in_min": "через {n} мин", "at": "в {hm}",
         "days": ["пн", "вт", "ср", "чт", "пт", "сб", "вс"],
@@ -638,7 +639,7 @@ def limit_part(key, lim, now):
         when = until(float(lim.get("resets_at")), now)
     except (TypeError, ValueError):
         when = ""
-    if when and (key in ("five_hour", "seven_day") or pct >= 50 or code):
+    if when and (key in ("five_hour", "seven_day", "seven_day_fable") or pct >= 50 or code):
         extra.append(t("resets", when=when))
     text = head + color("".join(", " + e for e in extra), code)
     prio = 1 if key == "five_hour" or code else 3
@@ -1021,10 +1022,52 @@ def context_part(d):
     return (1, f"{label} {bar(ctx, code)} {number}{amount}", f"{label} {number}")
 
 
+def claude_weekly_limits(now):
+    path = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME).expanduser() / ".claude.json"
+    config = read_json(path)
+    cache = obj(config.get("cachedUsageUtilization"))
+    account = obj(config.get("oauthAccount")).get("accountUuid")
+    fetched = cache.get("fetchedAtMs")
+    if not account or account != cache.get("accountUuid") or type(fetched) is not int or not 0 < fetched <= (now + 60) * 1000:
+        return {}
+    rows = obj(cache.get("utilization")).get("limits")
+    if not isinstance(rows, list):
+        return {}
+    limits = {}
+    for row in rows:
+        row = obj(row)
+        if row.get("kind") == "weekly_all":
+            key = "seven_day"
+        elif row.get("kind") == "weekly_scoped":
+            scope = obj(row.get("scope"))
+            name = obj(scope.get("model")).get("display_name")
+            if scope.get("surface") or not isinstance(name, str) or not re.fullmatch(r"Fable(?: [0-9.]+)?", name, re.I):
+                continue
+            key = "seven_day_fable"
+        else:
+            continue
+        pct = row.get("percent")
+        reset = row.get("resets_at")
+        if type(pct) not in (int, float) or not 0 <= pct <= 100 or not isinstance(reset, str):
+            continue
+        try:
+            date = datetime.fromisoformat(reset.replace("Z", "+00:00"))
+            if date.tzinfo is None or date.timestamp() <= now:
+                continue
+        except (ValueError, OverflowError, OSError):
+            continue
+        limits[key] = {"used_percentage": pct, "resets_at": date.timestamp()}
+    if limits:
+        limits["fetched_at"] = fetched / 1000
+    return limits
+
+
 def claude_line(d, now=None):
     now = time.time() if now is None else now
     sessions = safe(lambda: cached("sessions", 3, live_sessions), [])
     limits = obj(d.get("rate_limits"))
+    if not d.get("product") and (limits or d.get("session_id")):
+        limits = {**claude_weekly_limits(now), **limits}
     return collect([
         lambda: model_part(d),
         lambda: name_part(d),
@@ -1032,7 +1075,7 @@ def claude_line(d, now=None):
         lambda: remote_part(d, sessions),
         proxy_part,
         lambda: context_part(d),
-        *(lambda key=key: limit_part(key, obj(limits.get(key)), now) for key in ("five_hour", "seven_day", "spend_limit")),
+        *(lambda key=key: limit_part(key, obj(limits.get(key)), now) for key in ("five_hour", "seven_day", "seven_day_fable", "spend_limit")),
         lambda: cache_part(d.get("prompt_cache"), now),
         lambda: cache_health_part(d.get("prompt_cache")),
         lambda: others_parts(d, sessions, now),
@@ -1514,7 +1557,8 @@ def sample(cwd):
             "prompt_cache": {"caching_observed": True, "warm": True, "ttl": "5m", "expires_at": int(now + 45),
                              "requests": 12},
             "rate_limits": {"five_hour": {"used_percentage": 63, "resets_at": int(now + 3 * 3600)},
-                            "seven_day": {"used_percentage": 35, "resets_at": int(now + 4 * 86400)}}}
+                            "seven_day": {"used_percentage": 35, "resets_at": int(now + 4 * 86400)},
+                            "seven_day_fable": {"used_percentage": 12, "resets_at": int(now + 2 * 86400)}}}
 
 
 def tilde(path):
@@ -1665,6 +1709,7 @@ def uninstall(opts):
 USAGE = """promptsill for Claude Code and Codex
 
   promptsill [--lang en|ru]       read Claude Code's status JSON on stdin, print the line
+  promptsill claude-limits        read cached weekly Claude limits as JSON
   promptsill install [--force] [--lang en|ru] [--settings FILE]
                                   set statusLine in ~/.claude/settings.json
   promptsill uninstall [--settings FILE]
@@ -1895,6 +1940,9 @@ def main(argv):
         return 0
     if cmd in ("-V", "--version", "version"):
         print(VERSION)
+        return 0
+    if rest == ["claude-limits"]:
+        print(json.dumps(claude_weekly_limits(time.time())))
         return 0
     if cmd == "install":
         return install(opts)
