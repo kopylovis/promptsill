@@ -779,7 +779,8 @@ class ContextFile(unittest.TestCase):
 
 class Proxy(unittest.TestCase):
     NAMES = ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "PROMPTSILL_PROXY_LABEL",
-             "PROMPTSILL_PROXY_DETAIL", "PROMPTSILL_PROXY_URL", "PROMPTSILL_PROXY_FILE", "TERM_PROGRAM")
+             "PROMPTSILL_PROXY_DETAIL", "PROMPTSILL_PROXY_URL", "PROMPTSILL_PROXY_FILE", "TERM_PROGRAM",
+             "AGENTMEISTER_METER_PORT")
 
     def setUp(self):
         reset_opts()
@@ -800,6 +801,17 @@ class Proxy(unittest.TestCase):
         os.environ["ALL_PROXY"] = "socks5h://[::1]:1080"
         del os.environ["https_proxy"]
         self.assertEqual(ps.proxy_target(), ("::1", 1080))
+
+    def test_agentmeister_traffic_meter_is_not_a_proxy(self):
+        meter = "http://127.0.0.1:51751"
+        for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+            os.environ[name] = meter
+        os.environ["AGENTMEISTER_METER_PORT"] = "51751"
+        self.assertIsNone(ps.proxy_target())
+        self.assertIsNone(ps.proxy_part())
+        # a real proxy next to a stale meter port still counts
+        os.environ["HTTPS_PROXY"] = "http://127.0.0.1:17892"
+        self.assertEqual(ps.proxy_target(), ("127.0.0.1", 17892))
 
     def test_label_and_remote_proxy(self):
         os.environ["HTTPS_PROXY"] = "http://corp.example:8080"

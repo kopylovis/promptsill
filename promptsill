@@ -702,13 +702,19 @@ def cache_part(cache, now):
 
 
 def proxy_target():
-    """The proxy this session's network goes through, from the environment Claude Code passes on to us."""
+    """The proxy this session's network goes through, from the environment Claude Code passes on to us.
+    Agentmeister's traffic meter on a direct tab also sits in HTTPS_PROXY; it names its port in
+    AGENTMEISTER_METER_PORT, and such a tab goes direct, so it gets no proxy label."""
+    meter = os.environ.get("AGENTMEISTER_METER_PORT", "").strip()
     for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
         value = os.environ.get(name)
         if value:
             m = re.match(r"^(?:\w+://)?(?:[^@/]*@)?(\[[^\]]+\]|[^:/]+)(?::(\d+))?", value)
             if m:
-                return m.group(1).strip("[]"), int(m.group(2)) if m.group(2) else None
+                host, port = m.group(1).strip("[]"), int(m.group(2)) if m.group(2) else None
+                if meter and str(port) == meter and host in ("127.0.0.1", "localhost", "::1"):
+                    continue
+                return host, port
     return None
 
 
