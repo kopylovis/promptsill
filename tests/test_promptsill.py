@@ -777,6 +777,38 @@ class ContextFile(unittest.TestCase):
         self.assertFalse(os.path.exists(path))
 
 
+class LimitsFile(unittest.TestCase):
+    def setUp(self):
+        if os.path.exists(ps.limits_file()):
+            os.remove(ps.limits_file())
+
+    def status(self, five=16.04, week=40):
+        return {"rate_limits": {"five_hour": {"used_percentage": five, "resets_at": 1797160800},
+                                "seven_day": {"used_percentage": week, "resets_at": 1797440400},
+                                "spend_limit": {"used_percentage": 3}}}
+
+    def test_windows_land_in_one_file(self):
+        ps.remember_limits(self.status(), now=100)
+        with open(ps.limits_file()) as f:
+            self.assertEqual(json.load(f), {"five_hour": {"used_percentage": 16.0, "resets_at": 1797160800},
+                                            "seven_day": {"used_percentage": 40, "resets_at": 1797440400},
+                                            "updated_at": 100})
+
+    def test_same_numbers_do_not_rewrite(self):
+        ps.remember_limits(self.status(), now=100)
+        ps.remember_limits(self.status(), now=200)
+        with open(ps.limits_file()) as f:
+            self.assertEqual(json.load(f)["updated_at"], 100)
+        ps.remember_limits(self.status(five=17), now=300)
+        with open(ps.limits_file()) as f:
+            self.assertEqual(json.load(f)["updated_at"], 300)
+
+    def test_no_or_odd_limits_write_nothing(self):
+        ps.remember_limits({})
+        ps.remember_limits({"rate_limits": {"five_hour": {"used_percentage": "a lot", "resets_at": 5}}})
+        self.assertFalse(os.path.exists(ps.limits_file()))
+
+
 class Proxy(unittest.TestCase):
     NAMES = ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "PROMPTSILL_PROXY_LABEL",
              "PROMPTSILL_PROXY_DETAIL", "PROMPTSILL_PROXY_URL", "PROMPTSILL_PROXY_FILE", "TERM_PROGRAM",
