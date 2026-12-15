@@ -1017,14 +1017,18 @@ def context_part(d):
     ctx = cw.get("used_percentage")
     if not isinstance(ctx, (int, float)):
         return None
+    # Since 2.1.336 Claude Code counts used_percentage against the auto-compact window (near 400k on 1M models), so it
+    # says how close compaction is. That sets the color.
     code = level(ctx, 60, 80)
-    label = color(t("context"), code)
-    number = color(f"{ctx:.0f}%", code)
-    # With a 1M window 42% is 420k tokens; the absolute numbers say how much room is really left.
+    # With a 1M window 42% is 420k tokens; the absolute numbers say how much room is really left. The bar and the
+    # percentage are counted from the same numbers, or 332k/1M would stand next to 83%.
     used, size = cw.get("total_input_tokens"), cw.get("context_window_size")
     amount = ""
     if isinstance(used, (int, float)) and isinstance(size, (int, float)) and used > 0 and size > 0:
+        ctx = min(100, 100 * used / size)
         amount = " " + color(f"{short_tokens(used)}/{short_tokens(size)}", DIM)
+    label = color(t("context"), code)
+    number = color(f"{ctx:.0f}%", code)
     return (1, f"{label} {bar(ctx, code)} {number}{amount}", f"{label} {number}")
 
 
