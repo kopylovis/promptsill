@@ -251,8 +251,11 @@ class Context(unittest.TestCase):
                                                    "context_window_size": 1000000}})
         self.assertEqual(plain(part[1]), f"context {plain(ps.bar(33.15, ''))} 33% 332k/1M")
         self.assertEqual(plain(part[2]), "context 33%")
-        # compaction is close, so the color still warns
-        self.assertIn(ps.color("33%", ps.RED), part[1])
+        # the color goes by the same 33%, not by Claude's 83%
+        self.assertEqual(part[2], "context 33%")
+        full = ps.context_part({"context_window": {"used_percentage": 100, "total_input_tokens": 850000,
+                                                   "context_window_size": 1000000}})
+        self.assertIn(ps.color("85%", ps.RED), full[1])
 
     def test_without_token_counts(self):
         part = ps.context_part({"context_window": {"used_percentage": 8, "total_input_tokens": 0,
