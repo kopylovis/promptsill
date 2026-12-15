@@ -246,6 +246,14 @@ class Context(unittest.TestCase):
         self.assertTrue(plain(part[1]).endswith("42% 420k/1M"), plain(part[1]))
         self.assertEqual(plain(part[2]), "context 42%")
 
+    def test_share_of_the_full_window_when_claude_counts_to_auto_compact(self):
+        part = ps.context_part({"context_window": {"used_percentage": 83, "total_input_tokens": 331547,
+                                                   "context_window_size": 1000000}})
+        self.assertEqual(plain(part[1]), f"context {plain(ps.bar(33.15, ''))} 33% 332k/1M")
+        self.assertEqual(plain(part[2]), "context 33%")
+        # compaction is close, so the color still warns
+        self.assertIn(ps.color("33%", ps.RED), part[1])
+
     def test_without_token_counts(self):
         part = ps.context_part({"context_window": {"used_percentage": 8, "total_input_tokens": 0,
                                                    "context_window_size": 200000}})
